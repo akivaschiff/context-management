@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Context Management in Claude Code</title>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap');
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0a0a0f;
+    --bg-chat: #101018;
+    --border: #1e1e2e;
+    --user: #3b82f6;
+    --user-bg: #1a2744;
+    --thinking: #f59e0b;
+    --thinking-bg: #2a2010;
+    --output: #22c55e;
+    --output-bg: #122218;
+    --text: #e2e8f0;
+    --text-dim: #64748b;
+    --text-muted: #475569;
+    --accent: #a78bfa;
+    --cut-line: #ef4444;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Outfit', sans-serif;
+    min-height: 100vh;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+      linear-gradient(rgba(255,255,255,.008) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.008) 1px, transparent 1px);
+    background-size: 32px 32px;
+    pointer-events: none;
+  }
+
+  .page {
+    position: relative;
+    z-index: 1;
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 32px 20px 60px;
+  }
+
+  .header {
+    text-align: center;
+    margin-bottom: 24px;
+  }
+
+  .header h1 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+    background: linear-gradient(135deg, var(--text), var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .header p {
+    font-size: 0.82rem;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--text-dim);
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+  }
+
+  .legend-dot.user { background: var(--user); }
+  .legend-dot.thinking {
+    background: var(--thinking);
+    background-image: repeating-linear-gradient(135deg, transparent, transparent 2px, rgba(0,0,0,0.18) 2px, rgba(0,0,0,0.18) 4px);
+  }
+  .legend-dot.output { background: var(--output); }
+
+  /* Top controls */
+  .controls {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.73rem;
+    font-weight: 500;
+    padding: 8px 18px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg-chat);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    box-shadow: 0 0 12px rgba(167,139,250,0.12);
+  }
+
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #0a0a0f; }
+  .btn.primary:hover:not(:disabled) { box-shadow: 0 0 18px rgba(167,139,250,0.3); }
+
+  .btn.compact-btn.active { border-color: #6b7280; background: #1a1a28; }
+  .btn.rewind-btn.active { border-color: var(--cut-line); background: #1a1218; }
+
+  /* Arrow controls next to rewind button */
+  .rewind-arrows {
+    display: inline-flex;
+    gap: 5px;
+    margin-left: 2px;
+    opacity: 0;
+    transform: scale(0.8);
+    transition: opacity 0.3s, transform 0.3s;
+    pointer-events: none;
+  }
+
+  .rewind-arrows.visible {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: all;
+  }
+
+  .arrow-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 28px;
+    border: 1px solid var(--cut-line);
+    border-radius: 6px;
+    background: #1a1218;
+    color: var(--cut-line);
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    animation: arrowGlow 1.5s ease-in-out infinite;
+  }
+
+  .arrow-btn:hover {
+    background: #2a1a22;
+    box-shadow: 0 0 14px rgba(239,68,68,0.3);
+  }
+
+  .arrow-btn:active {
+    transform: scale(0.9);
+  }
+
+  @keyframes arrowGlow {
+    0%, 100% { box-shadow: 0 0 6px rgba(239,68,68,0.2); }
+    50% { box-shadow: 0 0 14px rgba(239,68,68,0.45); }
+  }
+
+  /* Main */
+  .main {
+  }
+
+  /* Chat panel */
+  .chat {
+    background: var(--bg-chat);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 12px;
+    padding-right: 40px; /* room for context bar inside */
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  /* Bubbles */
+  .bubble {
+    border-radius: 10px;
+    position: relative;
+    overflow: hidden;
+    transition: height 0.3s cubic-bezier(0.4,0,0.2,1), opacity 0.35s, filter 0.35s;
+    height: 0;
+    opacity: 0;
+    flex-shrink: 0;
+  }
+
+  .bubble.visible { opacity: 1; }
+
+  .bubble.user {
+    align-self: flex-start;
+    max-width: 52%;
+    background: var(--user-bg);
+    border: 1px solid rgba(59,130,246,0.2);
+    border-left: 3px solid var(--user);
+  }
+
+  .bubble.thinking {
+    align-self: flex-end;
+    max-width: 82%;
+    width: 82%;
+    background: var(--thinking-bg);
+    border: 1px solid rgba(245,158,11,0.12);
+    border-right: 3px solid var(--thinking);
+    background-image: repeating-linear-gradient(135deg, transparent, transparent 4px, rgba(245,158,11,0.03) 4px, rgba(245,158,11,0.03) 8px);
+  }
+
+  .bubble.output {
+    max-width: 62%;
+    width: 62%;
+    background: var(--output-bg);
+    border: 1px solid rgba(34,197,94,0.15);
+    border-right: 3px solid var(--output);
+    margin-left: 12%;
+  }
+
+  .bubble-inner {
+    padding: 6px 10px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .bubble-type {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.56rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    flex-shrink: 0;
+    opacity: 0.55;
+    padding-top: 1px;
+  }
+
+  .bubble.user .bubble-type { color: var(--user); }
+  .bubble.thinking .bubble-type { color: var(--thinking); }
+  .bubble.output .bubble-type { color: var(--output); }
+
+  .bubble-text {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.63rem;
+    color: var(--text-dim);
+    line-height: 1.4;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+
+  /* Rewound */
+  .bubble.rewound {
+    opacity: 0.08 !important;
+    filter: grayscale(1);
+  }
+
+  /* Cut line */
+  .cut-line {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    height: 3px;
+    background: var(--cut-line);
+    cursor: ns-resize;
+    z-index: 20;
+    border-radius: 2px;
+    box-shadow: 0 0 14px rgba(239,68,68,0.5);
+    display: none;
+    transition: top 0.15s ease-out;
+  }
+
+  .cut-line::before {
+    content: '';
+    position: absolute;
+    right: -6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 12px;
+    height: 12px;
+    background: var(--cut-line);
+    border-radius: 50%;
+    box-shadow: 0 0 8px rgba(239,68,68,0.4);
+  }
+
+  .cut-line-label {
+    position: absolute;
+    left: 4px;
+    top: -18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.56rem;
+    color: var(--cut-line);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .cut-line-hitarea {
+    position: absolute;
+    left: -4px;
+    right: -4px;
+    top: -16px;
+    bottom: -16px;
+    cursor: ns-resize;
+    z-index: 21;
+  }
+
+  .cut-line:hover, .cut-line.dragging {
+    box-shadow: 0 0 22px rgba(239,68,68,0.7);
+  }
+
+  /* Compact overlay */
+  .compact-overlay {
+    position: absolute;
+    left: 6px;
+    right: 32px;
+    top: 6px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: rgba(255,255,255,0.35);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    background: linear-gradient(180deg, #2a2a3e, #1e1e30 40%, #2a2a3e 80%, #1e1e30);
+    background-size: 100% 200%;
+    animation: vshimmer 4s ease-in-out infinite;
+    box-shadow: inset 0 0 30px rgba(255,255,255,0.02);
+    transition: height 0.6s cubic-bezier(0.4,0,0.2,1), opacity 0.5s;
+    height: 0;
+    opacity: 0;
+    overflow: hidden;
+    z-index: 15;
+  }
+
+  @keyframes vshimmer {
+    0%, 100% { background-position: 0% 0%; }
+    50% { background-position: 0% 100%; }
+  }
+
+  /* Context bar — lives inside .chat, absolutely positioned */
+  .context-rail {
+    position: absolute;
+    right: 10px;
+    top: 12px;
+    bottom: 12px;
+    width: 14px;
+    background: rgba(255,255,255,0.03);
+    border-radius: 7px;
+    border: 1px solid rgba(255,255,255,0.04);
+    overflow: hidden;
+    z-index: 10;
+  }
+
+  .context-rail-label {
+    position: absolute;
+    top: -16px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.48rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  .context-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 0%;
+    border-radius: 6px;
+    transition: height 0.4s cubic-bezier(0.4,0,0.2,1), background 0.3s;
+    background: var(--accent);
+  }
+
+  .context-fill.high { background: var(--cut-line); }
+
+  .context-pct {
+    position: absolute;
+    bottom: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.58rem;
+    color: var(--text-dim);
+    text-align: center;
+    transition: color 0.3s;
+    white-space: nowrap;
+  }
+
+  .context-pct.high { color: var(--cut-line); }
+
+  /* Action bar — below the chat */
+  .action-bar {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.4s, transform 0.4s;
+    pointer-events: none;
+  }
+
+  .action-bar.visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: all;
+  }
+
+  .action-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+  }
+
+  /* Key hint with arrow animation */
+  .key-hint {
+    text-align: center;
+    margin-top: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.66rem;
+    color: var(--text-muted);
+    min-height: 24px;
+    opacity: 0;
+    transition: opacity 0.3s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .key-hint.visible { opacity: 1; }
+
+  .key-hint kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 7px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-chat);
+    font-size: 0.66rem;
+    min-width: 24px;
+  }
+
+  .arrow-bounce {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    animation: arrowPulse 1.2s ease-in-out infinite;
+  }
+
+  .arrow-bounce kbd {
+    padding: 1px 6px;
+  }
+
+  @keyframes arrowPulse {
+    0%, 100% { transform: translateY(0); opacity: 0.6; }
+    50% { transform: translateY(-3px); opacity: 1; }
+  }
+
+  /* Insight */
+  .insight {
+    margin-top: 24px;
+    padding: 18px 22px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-chat);
+  }
+
+  .insight h3 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--accent);
+  }
+
+  .insight p {
+    font-size: 0.78rem;
+    line-height: 1.6;
+    color: var(--text-dim);
+  }
+
+  .insight p + p { margin-top: 6px; }
+  .insight strong { color: var(--text); font-weight: 500; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <div class="header">
+    <h1>Context Management in Claude Code</h1>
+  </div>
+
+  <div class="controls">
+    <button class="btn primary" id="playBtn" onclick="play()">▶ Play conversation</button>
+    <button class="btn" id="resetBtn" onclick="resetAll()" disabled>↺ Reset</button>
+  </div>
+
+  <div class="main">
+    <div class="chat" id="chat">
+      <div class="compact-overlay" id="compactOverlay">· · · summary · · ·</div>
+      <div class="cut-line" id="cutLine">
+        <span class="cut-line-label">✂ rewind here</span>
+        <div class="cut-line-hitarea"></div>
+      </div>
+      <div class="context-rail">
+        <span class="context-rail-label">Context</span>
+        <div class="context-fill" id="ctxFill"></div>
+        <div class="context-pct" id="ctxPct"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="action-bar" id="actionBar">
+    <button class="btn compact-btn" id="compactBtn" onclick="doCompact()" disabled>Compact</button>
+    <span class="action-label">vs</span>
+    <button class="btn rewind-btn" id="rewindBtn" onclick="doRewind()" disabled>Rewind (Esc Esc)</button>
+    <div class="rewind-arrows" id="rewindArrows">
+      <button class="arrow-btn" onclick="arrowUp()" title="Move rewind point up">↑</button>
+      <button class="arrow-btn" onclick="arrowDown()" title="Move rewind point down">↓</button>
+    </div>
+  </div>
+
+  <div class="key-hint" id="keyHint"></div>
+
+  <div class="insight">
+    <h3>Why does this matter?</h3>
+    <p>Notice how <strong>thinking and tool calls</strong> dominate context — often 3-4× larger than your messages and Claude's visible output combined. That's the hidden cost of agentic work.</p>
+    <p><strong>Compact</strong> compresses everything into a lossy summary. It frees space, but Claude loses the real conversation — constraints, decisions, and nuance get flattened.</p>
+    <p><strong>Rewind (Esc Esc)</strong> lets you cut back to any point. Everything above the cut stays at full fidelity. Use it when Claude went down a wrong path or exploration cluttered context with noise.</p>
+  </div>
+</div>
+
+<script>
+  const conversation = [
+    { type: 'user', weight: 2, text: '"Fix the login timeout bug"' },
+    { type: 'thinking', weight: 5, text: 'Reading auth.ts, session.ts, middleware…' },
+    { type: 'thinking', weight: 4, text: 'Grep for timeout config across 12 files' },
+    { type: 'output', weight: 3, text: '"Found the issue — session TTL is set to 5s"' },
+
+    { type: 'user', weight: 2, text: '"Check the refresh token logic too"' },
+    { type: 'thinking', weight: 7, text: 'Analyzing token refresh flow, reading 8 files…' },
+    { type: 'thinking', weight: 3, text: 'Running test suite to verify behavior' },
+    { type: 'thinking', weight: 4, text: 'Comparing against OAuth2 spec…' },
+    { type: 'output', weight: 3, text: '"The refresh logic has a race condition"' },
+
+    { type: 'user', weight: 1, text: '"Fix it"' },
+    { type: 'thinking', weight: 6, text: 'Drafting fix, considering edge cases…' },
+    { type: 'thinking', weight: 3, text: 'Editing token-refresh.ts' },
+    { type: 'thinking', weight: 2, text: 'Editing auth.middleware.ts' },
+    { type: 'output', weight: 3, text: '"Applied the fix — here\'s what changed"' },
+
+    { type: 'user', weight: 2, text: '"Run the tests"' },
+    { type: 'thinking', weight: 8, text: 'Running full test suite, analyzing failures…' },
+    { type: 'thinking', weight: 4, text: 'Debugging 2 failing tests…' },
+    { type: 'thinking', weight: 3, text: 'Fixing test fixtures' },
+    { type: 'output', weight: 2, text: '"All 47 tests passing ✓"' },
+
+    { type: 'user', weight: 2, text: '"Add rate limiting to the endpoint"' },
+    { type: 'thinking', weight: 6, text: 'Researching rate limit patterns in codebase…' },
+    { type: 'thinking', weight: 5, text: 'Reading existing rate-limit middleware' },
+    { type: 'thinking', weight: 4, text: 'Designing approach, writing code…' },
+    { type: 'output', weight: 3, text: '"Added rate limiting with sliding window"' },
+
+    { type: 'user', weight: 2, text: '"Hmm, use a token bucket instead"' },
+    { type: 'thinking', weight: 7, text: 'Rewriting to token bucket algorithm…' },
+    { type: 'thinking', weight: 3, text: 'Editing rate-limiter.ts' },
+    { type: 'thinking', weight: 2, text: 'Updating tests' },
+    { type: 'output', weight: 3, text: '"Switched to token bucket — here\'s the diff"' },
+  ];
+
+  const totalWeight = conversation.reduce((s, b) => s + b.weight, 0);
+  const FULL_PCT = 87;
+  const COMPACT_PCT = 33;
+  const CHAT_INNER_H = 560 - 24; // minus padding
+  const GAPS = (conversation.length - 1) * 5;
+  const PX_PER_WEIGHT = (CHAT_INNER_H - GAPS) / totalWeight;
+
+  const TYPE_LABELS = { user: 'you', thinking: 'thinking', output: 'claude' };
+
+  let animating = false;
+  let played = false;
+  let mode = null;
+  let cutIndex = -1;
+
+  function bubbleHeight(w) {
+    return Math.max(24, Math.round(w * PX_PER_WEIGHT));
+  }
+
+  function createBubble(item, i) {
+    const el = document.createElement('div');
+    el.className = `bubble ${item.type}`;
+    el.dataset.index = i;
+    el.style.height = '0px';
+    el.innerHTML = `
+      <div class="bubble-inner">
+        <span class="bubble-type">${TYPE_LABELS[item.type]}</span>
+        <span class="bubble-text">${item.text}</span>
+      </div>
+    `;
+    return el;
+  }
+
+  function initChat() {
+    const chat = document.getElementById('chat');
+    chat.querySelectorAll('.bubble').forEach(b => b.remove());
+    conversation.forEach((item, i) => {
+      chat.appendChild(createBubble(item, i));
+    });
+  }
+
+  function setCtx(pct) {
+    const fill = document.getElementById('ctxFill');
+    const label = document.getElementById('ctxPct');
+
+    // Fill the bar to match how far the bubbles have visually reached
+    // so the bar grows in sync with the chat content
+    const chat = document.getElementById('chat');
+    const bubbles = chat.querySelectorAll('.bubble');
+    let lastVisible = null;
+    bubbles.forEach(b => { if (b.classList.contains('visible') && !b.classList.contains('rewound')) lastVisible = b; });
+
+    if (lastVisible) {
+      const chatPad = 12; // top padding of chat
+      const bubbleBottom = lastVisible.offsetTop + lastVisible.offsetHeight;
+      const chatInner = chat.scrollHeight - chatPad * 2;
+      const visualPct = chatInner > 0 ? ((bubbleBottom - chatPad) / chatInner) * 100 : 0;
+      fill.style.height = Math.min(100, visualPct) + '%';
+    } else {
+      fill.style.height = '0%';
+    }
+
+    fill.classList.toggle('high', pct > 75);
+    label.textContent = Math.round(pct) + '%';
+    label.classList.toggle('high', pct > 75);
+  }
+
+  // -- Play --
+  async function play() {
+    if (animating) return;
+    animating = true;
+    played = false;
+    mode = null;
+    cutIndex = -1;
+
+    document.getElementById('playBtn').disabled = true;
+    document.getElementById('resetBtn').disabled = true;
+    document.getElementById('actionBar').classList.remove('visible');
+    document.getElementById('compactBtn').classList.remove('active');
+    document.getElementById('rewindBtn').classList.remove('active');
+    document.getElementById('rewindArrows').classList.remove('visible');
+    document.getElementById('keyHint').classList.remove('visible');
+    document.getElementById('keyHint').innerHTML = '';
+    document.getElementById('compactOverlay').style.height = '0';
+    document.getElementById('compactOverlay').style.opacity = '0';
+    document.getElementById('cutLine').style.display = 'none';
+
+    initChat();
+    setCtx(0);
+
+    const bubbles = document.querySelectorAll('#chat .bubble');
+    let running = 0;
+
+    for (let i = 0; i < conversation.length; i++) {
+      const item = conversation[i];
+      running += item.weight;
+      const pct = (running / totalWeight) * FULL_PCT;
+      const h = bubbleHeight(item.weight);
+
+      bubbles[i].style.height = h + 'px';
+      bubbles[i].classList.add('visible');
+      setCtx(pct);
+
+      const chat = document.getElementById('chat');
+      chat.scrollTop = chat.scrollHeight;
+
+      await sleep(250);
+    }
+
+    played = true;
+    animating = false;
+    document.getElementById('resetBtn').disabled = false;
+    document.getElementById('playBtn').textContent = '▶ Replay';
+    document.getElementById('playBtn').disabled = false;
+
+    document.getElementById('actionBar').classList.add('visible');
+    document.getElementById('compactBtn').disabled = false;
+    document.getElementById('rewindBtn').disabled = false;
+  }
+
+  // -- Compact --
+  function doCompact() {
+    if (!played || animating) return;
+    mode = 'compact';
+    document.getElementById('compactBtn').classList.add('active');
+    document.getElementById('rewindBtn').classList.remove('active');
+    document.getElementById('rewindArrows').classList.remove('visible');
+    document.getElementById('cutLine').style.display = 'none';
+
+    // Restore bubbles from rewind
+    document.querySelectorAll('#chat .bubble').forEach(b => {
+      b.classList.remove('rewound');
+    });
+
+    // Fade all bubbles, show summary overlay
+    document.querySelectorAll('#chat .bubble').forEach(b => {
+      b.style.opacity = '0.05';
+      b.style.filter = 'grayscale(1) blur(1px)';
+    });
+
+    const overlay = document.getElementById('compactOverlay');
+    const chatH = document.getElementById('chat').scrollHeight - 12;
+    const summaryH = Math.round(chatH * (COMPACT_PCT / FULL_PCT));
+    overlay.style.height = summaryH + 'px';
+    overlay.style.opacity = '1';
+
+    // Directly set context fill to compact level
+    const fill = document.getElementById('ctxFill');
+    const label = document.getElementById('ctxPct');
+    fill.style.height = COMPACT_PCT + '%';
+    fill.classList.remove('high');
+    label.textContent = COMPACT_PCT + '%';
+    label.classList.remove('high');
+
+    document.getElementById('keyHint').innerHTML = 'Everything compressed into one lossy summary — details and nuance are gone';
+    document.getElementById('keyHint').classList.add('visible');
+  }
+
+  // -- Rewind --
+  function doRewind() {
+    if (!played || animating) return;
+    mode = 'rewind';
+    document.getElementById('rewindBtn').classList.add('active');
+    document.getElementById('compactBtn').classList.remove('active');
+
+    // Hide compact
+    document.getElementById('compactOverlay').style.height = '0';
+    document.getElementById('compactOverlay').style.opacity = '0';
+
+    // Restore bubbles
+    document.querySelectorAll('#chat .bubble').forEach(b => {
+      b.classList.remove('rewound');
+      b.style.opacity = '';
+      b.style.filter = '';
+    });
+    setCtx(FULL_PCT);
+
+    // Show cut line at bottom
+    cutIndex = conversation.length;
+    const cutLine = document.getElementById('cutLine');
+    cutLine.style.display = 'block';
+    positionCutLine();
+
+    // Show arrow buttons
+    document.getElementById('rewindArrows').classList.add('visible');
+
+    document.getElementById('keyHint').innerHTML = 'Full fidelity for what stays — the rest is cleanly erased';
+    document.getElementById('keyHint').classList.add('visible');
+  }
+
+  function positionCutLine() {
+    const chat = document.getElementById('chat');
+    const bubbles = chat.querySelectorAll('.bubble');
+    const cutLine = document.getElementById('cutLine');
+
+    if (cutIndex >= conversation.length) {
+      const last = bubbles[bubbles.length - 1];
+      cutLine.style.top = (last.offsetTop + last.offsetHeight + 3) + 'px';
+    } else if (cutIndex <= 0) {
+      cutLine.style.top = '4px';
+    } else {
+      const bubble = bubbles[cutIndex];
+      cutLine.style.top = (bubble.offsetTop - 3) + 'px';
+    }
+
+    applyRewind();
+  }
+
+  function applyRewind() {
+    const bubbles = document.querySelectorAll('#chat .bubble');
+    let keptWeight = 0;
+
+    bubbles.forEach((b, i) => {
+      if (i >= cutIndex) {
+        b.classList.add('rewound');
+      } else {
+        b.classList.remove('rewound');
+        b.style.opacity = '';
+        b.style.filter = '';
+        keptWeight += conversation[i].weight;
+      }
+    });
+
+    const pct = (keptWeight / totalWeight) * FULL_PCT;
+    setCtx(pct);
+  }
+
+  function arrowUp() {
+    if (mode !== 'rewind') return;
+    if (cutIndex > 0) { cutIndex--; positionCutLine(); }
+  }
+
+  function arrowDown() {
+    if (mode !== 'rewind') return;
+    if (cutIndex < conversation.length) { cutIndex++; positionCutLine(); }
+  }
+
+  // -- Keyboard --
+  document.addEventListener('keydown', (e) => {
+    if (mode !== 'rewind') return;
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (cutIndex > 0) { cutIndex--; positionCutLine(); }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (cutIndex < conversation.length) { cutIndex++; positionCutLine(); }
+    }
+  });
+
+  // -- Drag --
+  let dragging = false;
+
+  document.getElementById('cutLine').addEventListener('mousedown', startDrag);
+  document.getElementById('cutLine').addEventListener('touchstart', startDrag, { passive: false });
+
+  function startDrag(e) {
+    if (mode !== 'rewind') return;
+    e.preventDefault();
+    dragging = true;
+    document.getElementById('cutLine').classList.add('dragging');
+    document.addEventListener('mousemove', onDrag);
+    document.addEventListener('touchmove', onDrag, { passive: false });
+    document.addEventListener('mouseup', stopDrag);
+    document.addEventListener('touchend', stopDrag);
+  }
+
+  function onDrag(e) {
+    if (!dragging) return;
+    e.preventDefault();
+    const chat = document.getElementById('chat');
+    const chatRect = chat.getBoundingClientRect();
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const relY = clientY - chatRect.top + chat.scrollTop;
+
+    const bubbles = chat.querySelectorAll('.bubble');
+    let bestIdx = conversation.length;
+    let bestDist = Infinity;
+
+    for (let i = 0; i <= conversation.length; i++) {
+      let y;
+      if (i === 0) {
+        y = bubbles[0].offsetTop;
+      } else if (i >= conversation.length) {
+        const last = bubbles[bubbles.length - 1];
+        y = last.offsetTop + last.offsetHeight;
+      } else {
+        y = bubbles[i].offsetTop;
+      }
+      const dist = Math.abs(relY - y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+
+    if (bestIdx !== cutIndex) {
+      cutIndex = bestIdx;
+      positionCutLine();
+    }
+  }
+
+  function stopDrag() {
+    dragging = false;
+    document.getElementById('cutLine').classList.remove('dragging');
+    document.removeEventListener('mousemove', onDrag);
+    document.removeEventListener('touchmove', onDrag);
+    document.removeEventListener('mouseup', stopDrag);
+    document.removeEventListener('touchend', stopDrag);
+  }
+
+  // -- Reset --
+  function resetAll() {
+    mode = null;
+    played = false;
+    cutIndex = -1;
+    initChat();
+    setCtx(0);
+    document.getElementById('ctxPct').textContent = '';
+    document.getElementById('compactOverlay').style.height = '0';
+    document.getElementById('compactOverlay').style.opacity = '0';
+    document.getElementById('cutLine').style.display = 'none';
+    document.getElementById('actionBar').classList.remove('visible');
+    document.getElementById('compactBtn').disabled = true;
+    document.getElementById('compactBtn').classList.remove('active');
+    document.getElementById('rewindBtn').disabled = true;
+    document.getElementById('rewindBtn').classList.remove('active');
+    document.getElementById('rewindArrows').classList.remove('visible');
+    document.getElementById('playBtn').textContent = '▶ Play conversation';
+    document.getElementById('playBtn').disabled = false;
+    document.getElementById('resetBtn').disabled = true;
+    document.getElementById('keyHint').classList.remove('visible');
+    document.getElementById('keyHint').innerHTML = '';
+  }
+
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  initChat();
+</script>
+
+</body>
+</html>
